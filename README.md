@@ -1,92 +1,255 @@
 # ServicePulse
 
-A full-stack dashboard for reviewing service traffic, reliability, and costs from the supplied 30-day dataset.
+**A service-usage analytics dashboard for traffic, reliability, cost, and data quality.**
 
-## Features and stack
+ServicePulse turns a supplied 30-day usage dataset into an interactive dashboard for exploring eight services. It combines high-level operational metrics with service-level breakdowns, daily traffic trends, automatic signals, and a transparent audit of imperfect source records.
 
-- Request, weighted error-rate, and known-cost KPIs; a daily traffic chart; and service performance table.
-- Combined service selection, case-insensitive search, and inclusive date filters.
-- Error-rate and latency insights comparing the latest seven selected days with the previous seven.
-- Visible data-quality summary and expandable record-level audit.
-- Responsive layout with loading, retry, empty, and invalid-date states.
+<p align="center">
+  <a href="https://servicepulse-one.vercel.app/"><strong>Live demo</strong></a>
+  ·
+  <a href="https://github.com/Hardik-Ashra/servicepulse"><strong>Source code</strong></a>
+</p>
 
-Built with Next.js App Router, React, strict TypeScript, plain CSS, Recharts, Lucide React, and Vitest. No database, authentication, or external services are required.
+## Dashboard preview
 
-## Installation and running
+![ServicePulse dashboard overview](docs/screenshots/dashboard-overview.webp)
 
-Minimum Node.js: **22.13.0 in the Node 22 line**. Node 24 LTS is recommended; supported engine ranges are `^22.13.0 || ^24.0.0 || >=26.0.0`. These satisfy the installed application and development dependencies. Use npm.
+*Full-period overview for October 1–30, 2026.*
 
-```sh
+### Service performance
+
+![Service performance table](docs/screenshots/service-performance.webp)
+
+The table compares requests, errors, weighted error rate, mean available daily p95 latency, known cost, and data/status context for each service.
+
+### Data-quality audit
+
+![Data quality summary and audit events](docs/screenshots/data-quality-audit.webp)
+
+The audit explains how duplicate, invalid, missing, and conflicting source values are handled. It keeps the original data issues visible instead of silently converting unknown values to zero or guessing service attribution.
+
+### Filtered service view
+
+![Filtered dashboard for a selected service and date range](docs/screenshots/filtered-service-view.webp)
+
+The dashboard supports combined service selection and date-range filtering. The KPI cards, chart, and insights respond to the selected view.
+
+## Features
+
+- **Operational KPIs:** total requests, overall weighted error rate, and known cost.
+- **Daily traffic chart:** plots daily request volume and preserves gaps where totals are incomplete or ambiguous.
+- **Service performance table:** compares eight services across requests, errors, error rate, latency, cost, and status.
+- **Combined filtering:** service selection, case-insensitive service search, and inclusive start/end date filters.
+- **Automatic signals:** compares the latest seven selected days with the preceding seven days for error-rate and latency changes.
+- **Data-quality summary:** reports source records, removed duplicates, invalid metrics, missing metrics, and conflicting groups.
+- **Expandable audit:** exposes record-level issues and the cleaning decisions behind the displayed totals.
+- **Resilient UI states:** includes loading, retry, empty-selection, and invalid-date handling.
+- **API:** exposes normalized usage records and data-quality metadata through `GET /api/usage`.
+
+## Technology
+
+- [Next.js](https://nextjs.org/) App Router
+- [React](https://react.dev/)
+- [TypeScript](https://www.typescriptlang.org/) with strict type checking
+- [Recharts](https://recharts.org/) for the daily usage chart
+- [Lucide React](https://lucide.dev/) for icons
+- Plain CSS for styling
+- [Vitest](https://vitest.dev/) for automated tests
+
+The application uses a bundled JSON dataset. It does not require a database, authentication provider, or external API service.
+
+## Dataset and data-quality decisions
+
+The supplied dataset contains **241 source records** covering **October 1–30, 2026** and eight services.
+
+The current source-wide audit reports:
+
+| Audit item | Count |
+|---|---:|
+| Source records | 241 |
+| Exact normalized duplicates removed | 1 |
+| Invalid metric values | 1 |
+| Missing metric values | 2 |
+| Conflicting groups | 1 |
+| Records retained after cleaning | 240 |
+| Fully valid retained records | 235 |
+| Records excluded | 0 |
+
+### Cleaning rules
+
+- Service and region identifiers are trimmed and normalized for consistent grouping.
+- Only identical normalized records are removed as duplicates.
+- Different records sharing the same date, service, and region are retained and flagged as a conflict; the application does not guess which record is correct or silently reassign it.
+- Metrics must be finite and non-negative. Request and error counts must also be safe integers.
+- Missing or invalid metric values remain unavailable (`null`) rather than being converted to zero. Other valid fields on the record are retained.
+- Errors greater than requests are treated as unavailable.
+- Monetary values are summed using integer-cent precision.
+- Source-wide audit counts remain fixed when dashboard filters change; filtered analytics and source-wide quality metadata are intentionally distinct.
+
+### Dataset-level totals
+
+For the full dataset, the dashboard reports:
+
+| Metric | Value |
+|---|---:|
+| Requests | 44,817,354 |
+| Errors | 168,255 |
+| Weighted error rate | 0.3754% |
+| Known cost | $16,860.28 USD |
+
+These totals reflect available, validated values. The known-cost total excludes the invalid cost value.
+
+### Important interpretation notes
+
+- Overall error rate is calculated as total valid errors divided by total valid requests, not as an average of per-record percentages.
+- The latency figure is the **mean of available daily p95 readings**. It is not a percentile calculated across all requests.
+- Missing or ambiguous daily totals are shown as chart gaps, not zero-height points.
+- The October 19 payments attribution conflict is retained as reported and flagged. Payments totals may therefore be misattributed; affected service comparisons are withheld when the conflict falls inside a comparison window.
+- Automatic signals use transparent comparison rules. They are illustrative indicators, not configured service-level objectives (SLOs).
+
+## Automatic signal rules
+
+The insights panel compares the latest seven days in the selected range with the immediately preceding seven days. It withholds comparisons when the required windows are incomplete or affected by ambiguous data.
+
+- **Error-rate signal:** requires an increase of at least 0.5 percentage points and at least 50%.
+- **Latency signal:** requires an increase of at least 100 ms and at least 50%.
+- A zero error-rate baseline is handled using the absolute threshold.
+- No signal means no configured threshold was crossed; it does not prove that a service is healthy.
+
+## API
+
+### `GET /api/usage`
+
+Returns normalized usage data and source-wide quality metadata.
+
+Successful response shape:
+
+```json
+{
+  "data": [
+    {
+      "date": "2026-10-01",
+      "service": "auth-api",
+      "region": "us-east",
+      "requests": 12345,
+      "errors": 12,
+      "p95_ms": 97,
+      "cost_usd": 12.34,
+      "sourceRow": 1,
+      "conflict": false
+    }
+  ],
+  "metadata": {
+    "totalRecords": 241,
+    "retainedRecords": 240,
+    "fullyValidRecords": 235,
+    "duplicateRecords": 1,
+    "excludedRecords": 0,
+    "invalidMetricValues": 1,
+    "missingMetricValues": 2,
+    "conflictingGroups": 1,
+    "affectedRecords": 5,
+    "issues": []
+  }
+}
+```
+
+The example illustrates the response structure; actual record values and metadata are supplied by the dataset.
+
+- Unavailable metrics are represented as `null`.
+- `metadata.issues` provides row references and explanations for detected data-quality events.
+- Responses use `Cache-Control: no-store`.
+- Invalid dataset structure returns HTTP 500 with `INVALID_DATASET`.
+- Unexpected processing failures return HTTP 500 with `DATA_UNAVAILABLE`.
+- Error responses use `{ "error": { "code": "...", "message": "..." } }` and do not expose internal filesystem paths.
+
+## Project structure
+
+```text
+servicepulse/
+├── app/
+│   ├── api/usage/route.ts       # Usage API endpoint
+│   ├── components/              # Dashboard, chart, table, audit UI
+│   ├── globals.css              # Application styles
+│   ├── layout.tsx
+│   └── page.tsx
+├── data/
+│   └── service-usage.json       # Supplied source dataset
+├── docs/
+│   └── screenshots/             # README screenshots
+├── lib/
+│   ├── analytics/               # Metrics, filters, coverage, insights
+│   └── data/                    # Validation and normalization
+├── tests/                       # Unit and API regression tests
+├── types/                       # Shared domain types
+├── package.json
+└── README.md
+```
+
+## Run locally
+
+### Requirements
+
+- Node.js `^22.13.0 || ^24.0.0 || >=26.0.0`
+- npm
+
+### Install and start
+
+```bash
+git clone https://github.com/Hardik-Ashra/servicepulse.git
+cd servicepulse
 npm ci
 npm run dev
 ```
 
-Open http://localhost:3000. No environment variables are needed.
+Open [http://localhost:3000](http://localhost:3000).
 
-For production:
+No environment variables are required.
 
-```sh
+### Production build
+
+```bash
 npm run build
 npm start
 ```
 
-## Code layout
+## Quality checks
 
-- `app/api/usage/route.ts`: imports the static dataset and returns normalized data.
-- `app/components/`: dashboard, chart, service table, and quality audit.
-- `lib/data/normalize-usage.ts`: validation, normalization, and duplicate handling.
-- `lib/analytics/`: reusable filters, calculations, coverage checks, and insights.
-- `data/service-usage.json`: unchanged source dataset.
-- `types/usage.ts`: shared response and domain types.
-- `tests/`: data, analytics, API, and chart regression tests.
+Run the project checks before opening a pull request or deploying:
 
-All dashboard views derive from the same filtered records. Quality metadata is explicitly source-wide.
-
-## API
-
-`GET /api/usage` returns HTTP 200 with `{ data, metadata }`.
-
-Records contain `date`, normalized `service` and `region`, nullable `requests`, `errors`, `p95_ms`, and `cost_usd`, plus `sourceRow` and `conflict` for traceability.
-
-Metadata includes source, retained, fully valid, duplicate, and excluded record counts; invalid/missing metric counts; conflicting groups; affected records; and an `issues` array with row references and explanations. The primary UI shows five quality counters; additional counts remain available in the expandable audit and API.
-
-Imperfect records are reported in metadata, not treated as server failures. Invalid dataset structure returns HTTP 500 with `INVALID_DATASET`; unexpected processing failures return HTTP 500 with `DATA_UNAVAILABLE`. Both use `{ error: { code, message } }`, log details server-side, and omit internal paths from responses. Responses use `Cache-Control: no-store`.
-
-The JSON is imported into the server bundle, so production does not depend on runtime filesystem paths. Missing files or malformed JSON syntax fail the build. Dataset updates require a new production build; invalid records and dataset structure are still validated at request time.
-
-## Data-cleaning decisions
-
-- Require real ISO calendar dates and nonempty service/region identifiers. Exclude unidentifiable records with an audit explanation.
-- Trim and lowercase service/region names.
-- Remove only identical normalized records, comparing all source fields before sanitizing metrics. Different records sharing date/service/region are retained and flagged, never guessed away.
-- Require finite, nonnegative metrics and safe-integer request/error counts. Errors exceeding requests become unavailable. Preserve other valid fields.
-- Keep missing or invalid values as null, never zero. Show N/A when no valid value exists. Sum USD in integer cents.
-- Calculate error rate as total errors / total requests using only records with both values valid. Zero denominators produce N/A.
-- Report the mean of available daily p95 readings, with coverage; this is not an aggregate percentile.
-- Show chart gaps for missing selected services, invalid request counts, or conflicts. Keep known daily values inspectable even when all plotted points are unavailable.
-- Compare complete seven-day insight windows inside the selected range. Withhold unreliable comparisons. Error alerts require +0.5 percentage points and +50%; latency alerts require +100 ms and +50%. A zero error baseline uses the absolute threshold.
-
-The supplied dataset has 241 source rows: one exact duplicate, two missing latency values, one negative cost, and one conflicting service/day group. After cleaning, 240 records remain with **44,817,354 requests**, **168,255 errors**, **0.3754% error rate**, and **$16,860.28 known cost**.
-
-On October 19, `Payments-API` creates a second payments record after normalization, while web-gateway is missing. The record remains attributed as supplied; payments totals may be misattributed and comparisons for both affected services are withheld when that day is in a comparison window.
-
-## Testing
-
-```sh
+```bash
 npm test
-npm run test:watch
 npm run lint
 npm run typecheck
 npm run build
 ```
 
-Tests cover normalization, duplicates and conflicts, invalid numbers, null/zero handling, weighted rates, inclusive and combined filters, daily coverage, insight windows, real dataset totals, API errors, and incomplete-chart disclosures. Browser smoke checks supplement these tests; they are not a comprehensive automated accessibility or end-to-end suite.
+Run tests in watch mode during development:
+
+```bash
+npm run test:watch
+```
+
+The test suite covers data normalization, duplicate and conflict handling, invalid and missing values, calculations, filtering, daily coverage, insight windows, dataset totals, API behavior, and chart regression cases.
+
+## Deployment
+
+The production application is deployed on Vercel:
+
+**https://servicepulse-one.vercel.app/**
+
+The dataset is imported into the server bundle at build time. Updating the JSON dataset requires a new production build; runtime filesystem paths are not required.
 
 ## Known limitations
 
-- Conflicting service attribution requires clarification from the data producer.
-- Daily coverage assumes this dataset's daily service cadence, not a complete multi-region reporting grid.
-- Identical real observations cannot be distinguished without producer-issued record identifiers.
-- Cost precision assumes two-decimal USD values; daily p95 values cannot yield a period-wide percentile.
-- Insight thresholds are illustrative, not service SLOs. No signal does not mean healthy.
-- The static dataset is bundled at build time. Optional sorting and exports are outside the core scope.
+- The October 19 service-attribution conflict requires clarification from the data producer.
+- Daily coverage follows the cadence represented in the supplied dataset; it is not a complete service-by-region reporting grid.
+- Identical real-world observations cannot be distinguished without producer-issued record identifiers.
+- Cost precision assumes two-decimal USD values.
+- Daily p95 readings cannot be combined into a period-wide percentile.
+- Insight thresholds are illustrative and should be replaced with service-specific SLOs for operational use.
+- The dataset is static and bundled at build time. Database persistence, authentication, exports, and live ingestion are outside the current scope.
+
+---
+
+Built as a full-stack engineering take-home project.
